@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Obsluha stánku - Kebab Grill Úpice</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="obsluha-rezim">
+
+    <div id="offline-banner" class="offline-varovani">⚠️ CHYBA PŘIPOJENÍ! Zkontrolujte internet.</div>
+
+    <h2>🔔 Příjem objednávek</h2>
+    <button id="btn-aktivace" class="btn-start" onclick="aktivovatSmenu()">🔊 Aktivovat zvuk a nezhasínat displej</button>
+    
+    <div id="seznam-objednavek">Načítám objednávky...</div>
+
+    <script>
+        const SUPABASE_URL = 'https://vfxncvaxuzcujgmcnfpi.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmeG5jdmF4dXpjdWpnbWNuZnBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ2NzE4NjIsImV4cCI6MjExMDI0Nzg2Mn0.Dk8N90lXZWfHuR5fdWVpC3O2BbXde3Irg_NpqqhxXmc';
+
+        let zvukPovolen = false;
+        let znamyMaxId = 0;
+        let prvniNacteni = true;
+        let pocitadloKontrol = 0;
+        let odskrtnute = JSON.parse(localStorage.getItem('odskrtnutePolozky') || '{}');
+
+        function prepniOdskrtnuti(objId, indexPolozky) {
+            const klic = objId + '_' + indexPolozky;
+            if (odskrtnute[klic]) {
+                delete odskrtnute[klic];
+            } else {
+                odskrtnute[klic] = true;
+            }
+            localStorage.setItem('odskrtnutePolozky', JSON.stringify(odskrtnute));
+            nactiObjednavky();
+        }
+
+        function rozdelPolozky(text) {
+            if (!text) return [];
+            return text.split(/,\s*(?![^()]*\))/).map(p => p.trim()).filter(Boolean);
+        }
+
+        function pipni(dvojite = false) {
+            if (!zvukPovolen) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                if (dvojite) {
+                    osc.frequency.setValueAtTime(1100, ctx.currentTime + 0.2);
+                }
+                osc.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + (dvojite ? 0.45 : 0.35));
+            } catch (e) {}
+        }
+
+        async function aktivovatSmenu() {
+            zvukPovolen = true;
+            pipni(true);
+            const btn = document.getElementById('btn-aktivace');
+            btn.innerText = '✅ Zvuk aktivní (směna běží)';
+            btn.style.background = '#28a745';
+
+            if ('wakeLock' in navigator) {
+                try { await navigator.wakeLock.request('screen'); } catch (err) {}
+            }
+        }
+
+        async function nactiObjednavky() {
+            try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/objednavky?stav=in.(0,1)&order=id.asc`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': 'Bearer ' + SUPABASE_KEY
+                    }
+                });
+                if (!res.ok) throw new Error('Chyba serveru');
+                const data = await res.json();
+
+                document.getElementById('offline-banner').style.display = 'none';
+
+                const kontejner = document.getElementById('seznam-objednavek');
+                if (!data || data.length === 0) {
+                    kontejner.innerHTML = '<p style="color: #aaa; text-align: center; margin-top: 30px;">Žádné aktivní objednávky.</p>';
+                    prvniNacteni = false;
+                    return;
+                }
+
+                const aktualniMaxId = Math.max(...data.map(o => o.id));
+                const maNepotvrzene = data.some(o => o.stav === 0);
+
+                if (!prvniNacteni && aktualniMaxId > znamyMaxId) {
+                    pipni(true);
+                    pocitadloKontrol = 0;
+                } else if (maNepotvrzene) {
+                    pocitadloKontrol++;
+                    if (pocitadloKontrol >= 5) {
+                        pipni(false);
+                        pocitadloKontrol = 0;
+                    }
+                } else {
+                    pocitadloKontrol = 0;
+                }
+
+                znamyMaxId = aktualniMaxId;
+                prvniNacteni = false;
+
+                let html = '';
+                data.forEach(obj => {
+                    const jeNova = obj.stav === 0;
+                    const cas = obj.created_at ? new Date(obj.created_at).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : '';
+                    const emailHtml = obj.email ? `<div class="email-info">✉️ ${obj.email}</div>` : '';
+                    
+                    const seznamPolozek = rozdelPolozky(obj.polozky);
+                    let polozkyHtml = '<ul class="seznam-polozek">';
+                    
+                    seznamPolozek.forEach((polozkaText, idx) => {
+                        const jeHotovo = !!odskrtnute[obj.id + '_' + idx];
+                        const shoda = polozkaText.match(/^(\d+x)\s+(.*)$/);
+                        const pocetHtml = shoda ? `<span class="pocet-badge">${shoda[1]}</span><span>${shoda[2]}</span>` : `<span>${polozkaText}</span>`;
+
+                        polozkyHtml += `
+                            <li class="polozka-radek ${jeHotovo ? 'hotovo' : ''}" onclick="prepniOdskrtnuti(${obj.id}, ${idx})">
+                                <input type="checkbox" class="polozka-checkbox" ${jeHotovo ? 'checked' : ''} onclick="event.stopPropagation(); prepniOdskrtnuti(${obj.id}, ${idx})">
+                                ${pocetHtml}
+                            </li>
+                        `;
+                    });
+                    polozkyHtml += '</ul>';
+
+                    html += `
+                        <div class="objednavka ${jeNova ? '' : 'prijata'}">
+                            <div class="hlavicka-obj">
+                                <div>
+                                    <strong style="font-size: 22px;">#${obj.id} – ${obj.zakaznik}</strong>
+                                    ${cas ? `<span style="color: #aaa; font-size: 14px; margin-left: 8px;">(${cas})</span>` : ''}
+                                    ${emailHtml}
+                                </div>
+                                <strong style="font-size: 22px; color: #4cd137;">${obj.cena} Kč</strong>
+                            </div>
+                            ${polozkyHtml}
+                            <div class="tlacitka-radek">
+                                ${jeNova 
+                                    ? `<button class="btn-prijmout" onclick="zmenStav(this, ${obj.id}, 1)">✔ Přijmout objednávku</button>
+                                       <button class="btn-zrusit" onclick="potvrdZruseni(this, ${obj.id})">✕ Zrušit</button>`
+                                    : `<button class="btn-vydat" onclick="zmenStav(this, ${obj.id}, 2)">💰 Zaplaceno a vydáno</button>`
+                                }
+                            </div>
+                        </div>
+                    `;
+                });
+                kontejner.innerHTML = html;
+            } catch (err) {
+                console.error('Chyba načítání:', err);
+                document.getElementById('offline-banner').style.display = 'block';
+            }
+        }
+
+        function potvrdZruseni(btn, id) {
+            if (confirm('Opravdu chcete zrušit objednávku #' + id + '?')) {
+                zmenStav(btn, id, 3);
+            }
+        }
+
+        async function zmenStav(btn, id, novyStav) {
+            btn.disabled = true;
+            try {
+                await fetch(`${SUPABASE_URL}/rest/v1/objednavky?id=eq.${id}`, {
+                    method: 'PATCH',
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': 'Bearer ' + SUPABASE_KEY,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ stav: novyStav })
+                });
+                
+                if (novyStav === 2 || novyStav === 3) {
+                    Object.keys(odskrtnute).forEach(k => {
+                        if (k.startsWith(id + '_')) delete odskrtnute[k];
+                    });
+                    localStorage.setItem('odskrtnutePolozky', JSON.stringify(odskrtnute));
+                }
+
+                nactiObjednavky();
+            } catch (e) {
+                alert('Nepodařilo se změnit stav objednávky. Zkontrolujte připojení.');
+                btn.disabled = false;
+            }
+        }
+
+        setInterval(nactiObjednavky, 2000);
+        nactiObjednavky();
+    </script>
+</body>
+</html>

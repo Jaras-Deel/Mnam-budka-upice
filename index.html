@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kebab Grill Úpice - Objednávka</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="menu-sekce">
+        <div class="hlavicka">
+            <h1>Kebab Grill Úpice</h1>
+            <p>Vyberte stánek a kategorii pro zobrazení nabídky</p>
+        </div>
+
+        <div id="banner-upravy" class="rezim-upravy-banner">
+            ✏️ Upravujete svou odeslanou objednávku <span id="uprava-cislo"></span>
+        </div>
+
+        <div class="stanek-sekce">
+            <h2 class="stanek-nadpis">🥙 Stánek Kebab</h2>
+            <div id="grid-kebab" class="kategorie-grid"></div>
+        </div>
+
+        <div class="stanek-sekce stanek-burgery">
+            <h2 class="stanek-nadpis">🍔 Stánek Burgery &amp; Speciality</h2>
+            <div id="grid-burgery" class="kategorie-grid"></div>
+        </div>
+    </div>
+
+    <div id="spodni-lista" class="spodni-lista">
+        <div class="spodni-obsah">
+            <div class="cena-blok">
+                <div class="cena-radek">
+                    <span>Celkem k úhradě:</span>
+                    <strong><span id="celkova-cena">0</span> Kč</strong>
+                </div>
+                <span class="balne-info">(včetně balného: <span id="celkove-balne">0</span> Kč)</span>
+            </div>
+            <div class="ovladani-odeslani">
+                <input type="text" id="jmeno-zakaznika" placeholder="jméno" required>
+                <input type="email" id="email-zakaznika" placeholder="e-mail" required>
+                <button id="btn-odeslat" class="btn-odeslat" onclick="odeslatObjednavku()">Objednat (platba u okénka / QR)</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="stav-sekce" class="card stav-box">
+        <h2 id="stav-nadpis">Čekáme na potvrzení obsluhou...</h2>
+        <p id="stav-popis">Nezavírejte tuto stránku, obsluha ve stánku právě přijímá vaši objednávku.</p>
+        <h1 id="cislo-objednavky" class="cislo-objednavky"></h1>
+
+        <div class="rekapitulace-box">
+            <h3>Rekapitulace vaší objednávky:</h3>
+            <ul id="rekapitulace-seznam" class="rekapitulace-seznam"></ul>
+            <div class="rekapitulace-cena">Celkem: <span id="rekapitulace-celkem">0</span> Kč</div>
+        </div>
+
+        <div id="qr-platba-box" class="qr-platba-box" style="display: none;">
+            <strong>📱 Zaplaťte pohodlně QR kódem (nebo hotově u okénka):</strong>
+            <img id="qr-obrazek" src="" alt="QR Platba">
+            <small>Částka <strong id="qr-castka">0</strong> Kč • VS: <strong id="qr-vs">0</strong></small>
+        </div>
+
+        <div id="ovladani-cekani" class="stav-tlacitka">
+            <button class="btn-upravit" onclick="zahajitUpravuObjednavky()">✏️ Upravit objednávku</button>
+            <button class="btn-zrusit-zak" onclick="zrusitObjednavkuZakaznikem()">✕ Zrušit objednávku</button>
+        </div>
+
+        <button id="btn-nova-objednavka" class="btn-nova" onclick="novaObjednavka()">Vytvořit další objednávku</button>
+    </div>
+
+    <script>
+        var SUPABASE_URL = 'https://vfxncvaxuzcujgmcnfpi.supabase.co';
+        var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmeG5jdmF4dXpjdWpnbWNuZnBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ2NzE4NjIsImV4cCI6MjExMDI0Nzg2Mn0.Dk8N90lXZWfHuR5fdWVpC3O2BbXde3Irg_NpqqhxXmc';
+
+        var BANKOVNI_UCET_IBAN = 'CZ0901000000788988130257';
+
+        var EMAILJS_PUBLIC_KEY = 'qSe3QD4DOvfk5T3ge';
+        var EMAILJS_SERVICE_ID = 'service_odnpc12';
+        var EMAILJS_TEMPLATE_ID = 'template_nmet9er';
+
+        var menu = [
+            { id: 1, stanek: 'kebab', kategorie: 'Saláty', nazev: 'Míchaný salát', cena: 100, balne: 10, pocet: 0 },
+            { id: 2, stanek: 'kebab', kategorie: 'Saláty', nazev: 'Míchaný salát se sýrem', cena: 110, balne: 10, pocet: 0 },
+            { id: 3, stanek: 'kebab', kategorie: 'Saláty', nazev: 'Salát s masem', cena: 110, balne: 10, pocet: 0 },
+            { id: 4, stanek: 'kebab', kategorie: 'Saláty', nazev: 'Salát s masem a sýrem', cena: 120, balne: 10, pocet: 0 },
+            { id: 5, stanek: 'kebab', kategorie: 'Doner kebab (turecký chléb)', nazev: 'Doner kebab', cena: 125, balne: 5, pocet: 0 },
+            { id: 6, stanek: 'kebab', kategorie: 'Doner kebab (turecký chléb)', nazev: 'Doner kebab se sýrem', cena: 140, balne: 5, pocet: 0 },
+            { id: 7, stanek: 'kebab', kategorie: 'Doner kebab (turecký chléb)', nazev: 'Doner vegetariánský se sýrem', cena: 115, balne: 5, pocet: 0 },
+            { id: 8, stanek: 'kebab', kategorie: 'Doner kebab (turecký chléb)', nazev: 'Doner kebab jen s masem', cena: 150, balne: 5, pocet: 0 },
+            { id: 9, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Durum kebab', cena: 145, balne: 5, pocet: 0 },
+            { id: 10, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Durum kebab se sýrem', cena: 155, balne: 5, pocet: 0 },
+            { id: 11, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Durum vegetariánský se sýrem', cena: 135, balne: 5, pocet: 0 },
+            { id: 12, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Durum jen s masem', cena: 165, balne: 5, pocet: 0 },
+            { id: 13, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Durum kebab mega', cena: 175, balne: 5, pocet: 0 },
+            { id: 14, stanek: 'kebab', kategorie: 'Durum kebab (tortilla)', nazev: 'Antalya kebab', cena: 165, balne: 5, pocet: 0 },
+            { id: 15, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Malý talíř kebab', cena: 140, balne: 10, pocet: 0 },
+            { id: 16, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Malý talíř kebab se sýrem', cena: 150, balne: 10, pocet: 0 },
+            { id: 17, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Malý talíř kebab s hranolky', cena: 165, balne: 10, pocet: 0 },
+            { id: 18, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Velký talíř kebab', cena: 160, balne: 10, pocet: 0 },
+            { id: 19, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Velký talíř kebab se sýrem', cena: 170, balne: 10, pocet: 0 },
+            { id: 20, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Velký talíř kebab s hranolky', cena: 185, balne: 10, pocet: 0 },
+            { id: 21, stanek: 'kebab', kategorie: 'Kebab na talíři', nazev: 'Studentská tortilla', cena: 120, balne: 5, pocet: 0 },
+            { id: 22, stanek: 'kebab', kategorie: 'Quesadillas', nazev: 'Sýrová Quesadillas', cena: 145, balne: 10, pocet: 0 },
+            { id: 23, stanek: 'kebab', kategorie: 'Quesadillas', nazev: 'Sýrová Quesadillas s Kebabem', cena: 170, balne: 10, pocet: 0 },
+            { id: 24, stanek: 'kebab', kategorie: 'Grilované kuře', nazev: 'Celé kuře', cena: 185, balne: 10, pocet: 0 },
+            { id: 25, stanek: 'kebab', kategorie: 'Grilované kuře', nazev: 'Půlka kuřete', cena: 110, balne: 10, pocet: 0 },
+            { id: 26, stanek: 'kebab', kategorie: 'Kebab MENU', nazev: 'Půlka kuřete s tureckým chlebem', cena: 155, balne: 10, pocet: 0 },
+            { id: 27, stanek: 'kebab', kategorie: 'Kebab MENU', nazev: 'Půlka kuřete s hranolky', cena: 195, balne: 10, pocet: 0 },
+            { id: 28, stanek: 'kebab', kategorie: 'Kebab MENU', nazev: 'Kuřecí stripsy s hranolky', cena: 175, balne: 10, pocet: 0 },
+            { id: 29, stanek: 'kebab', kategorie: 'Kebab MENU', nazev: 'Smažený sýr s hranolky', cena: 155, balne: 10, pocet: 0 },
+            { id: 30, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Hranolky', cena: 55, balne: 5, pocet: 0 },
+            { id: 31, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Krokety', cena: 55, balne: 5, pocet: 0 },
+            { id: 32, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Maso navíc', cena: 35, balne: 0, pocet: 0 },
+            { id: 33, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Ovčí sýr', cena: 15, balne: 0, pocet: 0 },
+            { id: 34, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Chléb', cena: 15, balne: 0, pocet: 0 },
+            { id: 35, stanek: 'kebab', kategorie: 'Přílohy a omáčky', nazev: 'Omáčka (česnek, bylinka, chilli)', cena: 15, balne: 0, pocet: 0 },
+
+            { id: 38, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger', cena: 52, balne: 5, pocet: 0 },
+            { id: 39, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger pikant', cena: 56, balne: 5, pocet: 0 },
+            { id: 40, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Cheeseburger', cena: 58, balne: 5, pocet: 0 },
+            { id: 41, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger speciál', cena: 68, balne: 5, pocet: 0 },
+            { id: 42, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger double', cena: 72, balne: 5, pocet: 0 },
+            { id: 43, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger + hranolky 150g', cena: 79, balne: 8, pocet: 0 },
+            { id: 44, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hamburger mix', cena: 92, balne: 5, pocet: 0 },
+            { id: 45, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hovězí hamburger', cena: 86, balne: 5, pocet: 0 },
+            { id: 46, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Párek v rohlíku', cena: 23, balne: 0, pocet: 0 },
+            { id: 47, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Hot dog', cena: 32, balne: 0, pocet: 0 },
+            { id: 48, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Holandský řízek v bulce', cena: 64, balne: 5, pocet: 0 },
+            { id: 49, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Smažený sýr v bulce', cena: 78, balne: 5, pocet: 0 },
+            { id: 50, stanek: 'burgery', kategorie: 'Burgery a hot dogy', nazev: 'Kuřecí řízek v bulce', cena: 86, balne: 5, pocet: 0 },
+
+            { id: 51, stanek: 'burgery', kategorie: 'Saláty (Burger stánek)', nazev: 'Zeleninový salát s kuřecím popcornem', cena: 74, balne: 8, pocet: 0 },
+
+            { id: 52, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Smažený sýr + hranolky 200g + tatarka/kečup', cena: 115, balne: 12, pocet: 0 },
+            { id: 53, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Kuřecí řízek + hranolky 200g + tatarka/kečup', cena: 120, balne: 12, pocet: 0 },
+            { id: 54, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Kuřecí Cordon Bleu + hranolky 200g + tatarka/kečup', cena: 120, balne: 12, pocet: 0 },
+            { id: 55, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Holandský řízek + hranolky 200g + tatarka/kečup', cena: 110, balne: 12, pocet: 0 },
+            { id: 56, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Olomoucké tvarůžky (4ks) + hranolky 200g + tatarka/kečup', cena: 118, balne: 12, pocet: 0 },
+            { id: 57, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Masový kyblík', cena: 135, balne: 12, pocet: 0 },
+            { id: 58, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Dětský kyblík', cena: 80, balne: 8, pocet: 0 },
+            { id: 59, stanek: 'burgery', kategorie: 'Smažená MENU & Kyblíky', nazev: 'Langoš (česneková pasta, kečup, sýr)', cena: 60, balne: 4, pocet: 0 },
+
+            { id: 60, stanek: 'burgery', kategorie: 'Speciality', nazev: 'Cibulové kroužky 100g', cena: 37, balne: 5, pocet: 0 },
+            { id: 61, stanek: 'burgery', kategorie: 'Speciality', nazev: 'Dollar chips 150g', cena: 26, balne: 5, pocet: 0 },
+            { id: 62, stanek: 'burgery', kategorie: 'Speciality', nazev: 'Krevety obalované 5ks', cena: 37, balne: 5, pocet: 0 },
+            { id: 63, stanek: 'burgery', kategorie: 'Speciality', nazev: 'Olomoucké tvarůžky obalované 4ks', cena: 47, balne: 5, pocet: 0 },
+
+            { id: 64, stanek: 'burgery', kategorie: 'Přílohy (Burger stánek)', nazev: 'Hranolky 200g', cena: 35, balne: 5, pocet: 0 },
+            { id: 65, stanek: 'burgery', kategorie: 'Přílohy (Burger stánek)', nazev: 'Český bramboráček 3ks', cena: 35, balne: 5, pocet: 0 },
+            { id: 66, stanek: 'burgery', kategorie: 'Přílohy (Burger stánek)', nazev: 'Tatarka/kečup (balené)', cena: 15, balne: 0, pocet: 0 },
+
+            { id: 71, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Káva - Espresso', cena: 25, balne: 0, pocet: 0 },
+            { id: 72, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Cappuccino', cena: 30, balne: 0, pocet: 0 },
+            { id: 73, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Latte macchiato', cena: 35, balne: 0, pocet: 0 },
+            { id: 74, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Turek, instantní', cena: 15, balne: 0, pocet: 0 },
+            { id: 75, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Čaj (různé druhy)', cena: 12, balne: 0, pocet: 0 },
+            { id: 76, stanek: 'burgery', kategorie: 'Teplé nápoje', nazev: 'Smetana do kávy', cena: 3, balne: 0, pocet: 0 }
+        ];
+
+        var vybranaKategorie = null;
+        var upravovaneObjednavkaId = null;
+        var sledovaciInterval = null;
+
+        function prepniKategorii(kategorie) {
+            var bylaZavrena = (vybranaKategorie !== kategorie);
+            vybranaKategorie = (vybranaKategorie === kategorie) ? null : kategorie;
+            vykresliMenu();
+
+            if (bylaZavrena && vybranaKategorie) {
+                setTimeout(function() {
+                    var aktivniBlok = document.querySelector('.kategorie-blok.otevreny');
+                    if (aktivniBlok) {
+                        aktivniBlok.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }, 50);
+            }
+        }
+
+        function vykresliStanek(stanekKod, kontejnerId) {
+            var kontejner = document.getElementById(kontejnerId);
+            var kategorieSeznam = [];
+            for (var i = 0; i < menu.length; i++) {
+                if (menu[i].stanek === stanekKod && kategorieSeznam.indexOf(menu[i].kategorie) === -1) {
+                    kategorieSeznam.push(menu[i].kategorie);
+                }
+            }
+
+            var html = '';
+            for (var k = 0; k < kategorieSeznam.length; k++) {
+                var kat = kategorieSeznam[k];
+                var jeAktivni = (vybranaKategorie === kat);
+                var pocetVKosiku = 0;
+                for (var j = 0; j < menu.length; j++) {
+                    if (menu[j].stanek === stanekKod && menu[j].kategorie === kat) {
+                        pocetVKosiku += menu[j].pocet;
+                    }
+                }
+                var odznakHtml = pocetVKosiku > 0 ? '<span class="odznak-pocet">' + pocetVKosiku + ' ks</span>' : '';
+                var tridaTlacitka = 'btn-kategorie' + (jeAktivni ? ' aktivni' : '');
+                var sipkaZnak = jeAktivni ? '▲' : '▼';
+
+                html += '<div class="kategorie-blok' + (jeAktivni ? ' otevreny' : '') + '">';
+                html += '<button class="' + tridaTlacitka + '" onclick="prepniKategorii(\'' + kat + '\')">' +
+                            '<span>' + kat + ' ' + odznakHtml + '</span>' +
+                            '<span>' + sipkaZnak + '</span>' +
+                        '</button>';
+
+                if (jeAktivni) {
+                    html += '<div class="rozbalena-sekce">';
+                    for (var index = 0; index < menu.length; index++) {
+                        var item = menu[index];
+                        if (item.stanek === stanekKod && item.kategorie === kat) {
+                            var balneText = item.balne > 0 ? ' <span class="polozka-balne">(+ ' + item.balne + ' Kč balné)</span>' : '';
+                            html += '<div class="polozka">' +
+                                       '<div>' +
+                                           '<strong>' + item.nazev + '</strong><br>' +
+                                           '<span class="polozka-cena">' + item.cena + ' Kč</span>' + balneText +
+                                       '</div>' +
+                                       '<div class="polozka-ovladani">' +
+                                           '<button class="btn-plus" onclick="zmenPocet(' + index + ', -1)">-</button>' +
+                                           '<span class="polozka-pocet">' + item.pocet + '</span>' +
+                                           '<button class="btn-plus" onclick="zmenPocet(' + index + ', 1)">+</button>' +
+                                       '</div>' +
+                                   '</div>';
+                        }
+                    }
+                    html += '</div>';
+                }
+                html += '</div>';
+            }
+            kontejner.innerHTML = html;
+        }
+
+        function vykresliMenu() {
+            vykresliStanek('kebab', 'grid-kebab');
+            vykresliStanek('burgery', 'grid-burgery');
+
+            var celkemJidlo = 0;
+            var celkemBalne = 0;
+            for (var m = 0; m < menu.length; m++) {
+                celkemJidlo += menu[m].cena * menu[m].pocet;
+                celkemBalne += menu[m].balne * menu[m].pocet;
+            }
+            document.getElementById('celkove-balne').innerText = celkemBalne;
+            document.getElementById('celkova-cena').innerText = celkemJidlo + celkemBalne;
+        }
+
+        function zmenPocet(index, zmena) {
+            if (menu[index].pocet + zmena >= 0) {
+                menu[index].pocet += zmena;
+                vykresliMenu();
+            }
+        }
+
+        function sestavQrUrl(castka, objednavkaId) {
+            var spdRetezec = 'SPD*1.0*ACC:' + BANKOVNI_UCET_IBAN + '*AM:' + castka.toFixed(2) + '*CC:CZK*X-VS:' + objednavkaId + '*MSG:KEBAB GRILL UPICE #' + objednavkaId;
+            return 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(spdRetezec);
+        }
+
+        async function odeslatEmailZakaznikovi(email, objednavkaId, textPolozek, celkovaCena) {
+            if (!EMAILJS_PUBLIC_KEY || !EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID) return;
+            try {
+                await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        service_id: EMAILJS_SERVICE_ID,
+                        template_id: EMAILJS_TEMPLATE_ID,
+                        user_id: EMAILJS_PUBLIC_KEY,
+                        template_params: {
+                            to_email: email,
+                            order_id: objednavkaId,
+                            items: textPolozek,
+                            total_price: celkovaCena + ' Kč',
+                            qr_url: sestavQrUrl(celkovaCena, objednavkaId)
+                        }
+                    })
+                });
+            } catch (e) {
+                console.warn('Odeslání e-mailu se nezdařilo:', e);
+            }
+        }
+
+        function zobrazRekapitulaci(textPolozek, celkovaCena) {
+            var seznamEl = document.getElementById('rekapitulace-seznam');
+            var polozky = textPolozek.split(/,\s*(?![^()]*\))/);
+            var html = '';
+            for (var i = 0; i < polozky.length; i++) {
+                if (polozky[i].trim()) {
+                    html += '<li>' + polozky[i].trim() + '</li>';
+                }
+            }
+            seznamEl.innerHTML = html;
+            document.getElementById('rekapitulace-celkem').innerText = celkovaCena;
+        }
+
+        function novaObjednavka() {
+            localStorage.removeItem('aktivniObjednavkaId');
+            location.reload();
+        }
+
+        async function zahajitUpravuObjednavky() {
+            var id = localStorage.getItem('aktivniObjednavkaId');
+            if (!id) return;
+
+            try {
+                var res = await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + id + '&select=*', {
+                    headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY }
+                });
+                var data = await res.json();
+                if (!data || !data[0]) return;
+                var obj = data[0];
+
+                if (obj.stav !== 0) {
+                    alert('Objednávku již obsluha přijala a připravuje ji, nelze ji upravit.');
+                    return;
+                }
+
+                if (sledovaciInterval) clearInterval(sledovaciInterval);
+
+                for (var i = 0; i < menu.length; i++) menu[i].pocet = 0;
+                var casti = obj.polozky.split(/,\s*(?![^()]*\))/);
+                for (var c = 0; c < casti.length; c++) {
+                    var shoda = casti[c].trim().match(/^(\d+)x\s+(?:\[.*?\]\s+)?(.*)$/);
+                    if (shoda) {
+                        var pocet = parseInt(shoda[1], 10);
+                        var nazev = shoda[2].trim();
+                        for (var m = 0; m < menu.length; m++) {
+                            if (menu[m].nazev === nazev) {
+                                menu[m].pocet = pocet;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                upravovaneObjednavkaId = obj.id;
+                document.getElementById('jmeno-zakaznika').value = obj.zakaznik || '';
+                document.getElementById('email-zakaznika').value = obj.email || '';
+
+                document.getElementById('stav-sekce').style.display = 'none';
+                document.getElementById('menu-sekce').style.display = 'block';
+                document.getElementById('spodni-lista').style.display = 'block';
+
+                var banner = document.getElementById('banner-upravy');
+                banner.style.display = 'block';
+                document.getElementById('uprava-cislo').innerText = '#' + obj.id;
+
+                var btn = document.getElementById('btn-odeslat');
+                btn.disabled = false;
+                btn.innerText = 'Uložit změny objednávky #' + obj.id;
+
+                vykresliMenu();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch (e) {
+                alert('Nepodařilo se načíst objednávku k úpravě.');
+            }
+        }
+
+        async function zrusitObjednavkuZakaznikem() {
+            var id = localStorage.getItem('aktivniObjednavkaId');
+            if (!id) return;
+            if (!confirm('Opravdu chcete zrušit svou objednávku #' + id + '?')) return;
+
+            try {
+                var checkRes = await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + id + '&select=stav', {
+                    headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY }
+                });
+                var checkData = await checkRes.json();
+                if (checkData && checkData[0] && checkData[0].stav !== 0) {
+                    alert('Objednávka už byla přijata obsluhou a nelze ji zde zrušit.');
+                    return;
+                }
+
+                await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + id, {
+                    method: 'PATCH',
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': 'Bearer ' + SUPABASE_KEY,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ stav: 3 })
+                });
+
+                if (sledovaciInterval) clearInterval(sledovaciInterval);
+                localStorage.removeItem('aktivniObjednavkaId');
+
+                var stavSekce = document.getElementById('stav-sekce');
+                stavSekce.className = 'card stav-box zruseno';
+                document.getElementById('stav-nadpis').innerText = 'OBJEDNÁVKU JSTE ZRUŠILI';
+                document.getElementById('stav-popis').innerText = 'Vaše objednávka byla stornována.';
+                document.getElementById('ovladani-cekani').style.display = 'none';
+                document.getElementById('btn-nova-objednavka').style.display = 'inline-block';
+            } catch (e) {
+                alert('Chyba při rušení objednávky.');
+            }
+        }
+
+        function spustitSledovaniObjednavky(objednavkaId) {
+            document.getElementById('menu-sekce').style.display = 'none';
+            document.getElementById('spodni-lista').style.display = 'none';
+            
+            var stavSekce = document.getElementById('stav-sekce');
+            stavSekce.style.display = 'block';
+            stavSekce.className = 'card stav-box cekani';
+            document.getElementById('cislo-objednavky').innerText = '#' + objednavkaId;
+            document.getElementById('ovladani-cekani').style.display = 'flex';
+            document.getElementById('qr-platba-box').style.display = 'none';
+            document.getElementById('btn-nova-objednavka').style.display = 'none';
+
+            var uzPotvrzeno = false;
+            if (sledovaciInterval) clearInterval(sledovaciInterval);
+
+            async function zkontrolujStav() {
+                try {
+                    var res = await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + objednavkaId + '&select=*', {
+                        headers: { 
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': 'Bearer ' + SUPABASE_KEY
+                        }
+                    });
+                    var vysledek = await res.json();
+                    
+                    if (vysledek && vysledek[0]) {
+                        var obj = vysledek[0];
+                        zobrazRekapitulaci(obj.polozky, obj.cena);
+
+                        if (obj.stav === 1 && !uzPotvrzeno) {
+                            uzPotvrzeno = true;
+                            stavSekce.className = 'card stav-box potvrzeno';
+                            document.getElementById('stav-nadpis').innerText = 'ZÁVAZNĚ OBJEDNÁNO!';
+                            document.getElementById('stav-popis').innerText = 'Obsluha objednávku přijala a připravuje ji. Zaplatíte QR kódem níže nebo u okénka:';
+                            document.getElementById('ovladani-cekani').style.display = 'none';
+
+                            if (BANKOVNI_UCET_IBAN && BANKOVNI_UCET_IBAN !== 'CZ0000000000000000000000') {
+                                document.getElementById('qr-obrazek').src = sestavQrUrl(obj.cena, obj.id);
+                                document.getElementById('qr-castka').innerText = obj.cena;
+                                document.getElementById('qr-vs').innerText = obj.id;
+                                document.getElementById('qr-platba-box').style.display = 'block';
+                            }
+
+                            if (navigator.vibrate) navigator.vibrate(200);
+                        } else if (obj.stav === 2) {
+                            clearInterval(sledovaciInterval);
+                            localStorage.removeItem('aktivniObjednavkaId');
+                            stavSekce.className = 'card stav-box potvrzeno';
+                            document.getElementById('stav-nadpis').innerText = 'OBJEDNÁVKA VYDÁNA!';
+                            document.getElementById('stav-popis').innerText = 'Děkujeme za váš nákup v Kebab Grill Úpice a přejeme dobrou chuť!';
+                            document.getElementById('ovladani-cekani').style.display = 'none';
+                            document.getElementById('qr-platba-box').style.display = 'none';
+                            document.getElementById('btn-nova-objednavka').style.display = 'inline-block';
+                            if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+                        } else if (obj.stav === 3) {
+                            clearInterval(sledovaciInterval);
+                            localStorage.removeItem('aktivniObjednavkaId');
+                            stavSekce.className = 'card stav-box zruseno';
+                            document.getElementById('stav-nadpis').innerText = 'OBJEDNÁVKA ZRUŠENA';
+                            document.getElementById('stav-popis').innerText = 'Omlouváme se, objednávka byla zrušena. Informujte se prosím u okénka.';
+                            document.getElementById('ovladani-cekani').style.display = 'none';
+                            document.getElementById('qr-platba-box').style.display = 'none';
+                            document.getElementById('btn-nova-objednavka').style.display = 'inline-block';
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Chyba připojení při kontrole stavu, zkouším znovu...');
+                }
+            }
+
+            zkontrolujStav();
+            sledovaciInterval = setInterval(zkontrolujStav, 3000);
+        }
+
+        async function odeslatObjednavku() {
+            var btn = document.getElementById('btn-odeslat');
+            var jmeno = document.getElementById('jmeno-zakaznika').value.trim();
+            var email = document.getElementById('email-zakaznika').value.trim();
+            var vybranePolozky = menu.filter(function(item) { return item.pocet > 0; });
+
+            if (vybranePolozky.length === 0) return alert('Vyberte alespoň jednu položku.');
+            if (!jmeno) return alert('Zadejte prosím své jméno nebo přezdívku.');
+            if (!email || email.indexOf('@') === -1) return alert('Zadejte prosím platný e-mail pro zaslání potvrzení.');
+
+            btn.disabled = true;
+            btn.innerText = upravovaneObjednavkaId ? 'Ukládám změny...' : 'Odesílám objednávku...';
+
+            var textPole = [];
+            var celkovaCena = 0;
+            var celkemBalne = 0;
+
+            for (var j = 0; j < vybranePolozky.length; j++) {
+                var p = vybranePolozky[j];
+                var stitekStanku = p.stanek === 'burgery' ? '[Burger] ' : '[Kebab] ';
+                textPole.push(p.pocet + 'x ' + stitekStanku + p.nazev);
+                celkovaCena += p.cena * p.pocet;
+                celkemBalne += p.balne * p.pocet;
+            }
+            if (celkemBalne > 0) {
+                textPole.push('1x Balné celkem (' + celkemBalne + ' Kč)');
+                celkovaCena += celkemBalne;
+            }
+            var textPolozek = textPole.join(', ');
+
+            try {
+                if (upravovaneObjednavkaId) {
+                    var checkRes = await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + upravovaneObjednavkaId + '&select=*', {
+                        headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY }
+                    });
+                    var checkData = await checkRes.json();
+                    if (checkData && checkData[0] && checkData[0].stav !== 0) {
+                        alert('Obsluha mezitím objednávku přijala, úpravu již nelze uložit.');
+                        upravovaneObjednavkaId = null;
+                        document.getElementById('banner-upravy').style.display = 'none';
+                        spustitSledovaniObjednavky(checkData[0].id);
+                        return;
+                    }
+
+                    var patchRes = await fetch(SUPABASE_URL + '/rest/v1/objednavky?id=eq.' + upravovaneObjednavkaId, {
+                        method: 'PATCH',
+                        headers: {
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': 'Bearer ' + SUPABASE_KEY,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            zakaznik: jmeno,
+                            email: email,
+                            polozky: textPolozek,
+                            cena: celkovaCena
+                        })
+                    });
+                    if (!patchRes.ok) throw new Error(await patchRes.text());
+
+                    var ulozeneId = upravovaneObjednavkaId;
+                    upravovaneObjednavkaId = null;
+                    document.getElementById('banner-upravy').style.display = 'none';
+                    odeslatEmailZakaznikovi(email, ulozeneId, textPolozek, celkovaCena);
+                    spustitSledovaniObjednavky(ulozeneId);
+                } else {
+                    var odpoved = await fetch(SUPABASE_URL + '/rest/v1/objednavky', {
+                        method: 'POST',
+                        headers: {
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': 'Bearer ' + SUPABASE_KEY,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'return=representation'
+                        },
+                        body: JSON.stringify({
+                            zakaznik: jmeno,
+                            email: email,
+                            polozky: textPolozek,
+                            cena: celkovaCena,
+                            stav: 0
+                        })
+                    });
+                    if (!odpoved.ok) throw new Error(await odpoved.text());
+
+                    var data = await odpoved.json();
+                    var novaObjednavka = data[0];
+
+                    localStorage.setItem('aktivniObjednavkaId', novaObjednavka.id);
+                    odeslatEmailZakaznikovi(email, novaObjednavka.id, textPolozek, celkovaCena);
+                    spustitSledovaniObjednavky(novaObjednavka.id);
+                }
+            } catch (error) {
+                alert('Chyba při odesílání: ' + error.message);
+                btn.disabled = false;
+                btn.innerText = upravovaneObjednavkaId ? 'Uložit změny objednávky #' + upravovaneObjednavkaId : 'Objednat (platba u okénka / QR)';
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', function() {
+            var rozpracovanaId = localStorage.getItem('aktivniObjednavkaId');
+            if (rozpracovanaId) {
+                spustitSledovaniObjednavky(rozpracovanaId);
+            } else {
+                vykresliMenu();
+            }
+        });
+    </script>
+</body>
+</html>
