@@ -10,10 +10,47 @@
 
     <div id="offline-banner" class="offline-varovani">⚠️ CHYBA PŘIPOJENÍ! Zkontrolujte internet.</div>
 
-    <h2>🔔 Příjem objednávek</h2>
-    <button id="btn-aktivace" class="btn-start" onclick="aktivovatSmenu()">🔊 Aktivovat zvuk a nezhasínat displej</button>
-    
-    <div id="seznam-objednavek">Načítám objednávky...</div>
+    <div class="navigace-obsluha">
+        <button id="tab-aktivni" class="btn-tab aktivni" onclick="prepniZalozku('aktivni')">🔔 Aktivní objednávky</button>
+        <button id="tab-prehled" class="btn-tab" onclick="prepniZalozku('prehled')">📊 Přehled a tržby</button>
+    </div>
+
+    <!-- SEKCE 1: AKTIVNÍ OBJEDNÁVKY -->
+    <div id="sekce-aktivni">
+        <button id="btn-aktivace" class="btn-start" onclick="aktivovatSmenu()">🔊 Aktivovat zvuk a nezhasínat displej</button>
+        <div id="seznam-objednavek">Načítám objednávky...</div>
+    </div>
+
+    <!-- SEKCE 2: PŘEHLED A TRŽBY -->
+    <div id="sekce-prehled" style="display: none;">
+        <div class="filtry-obdobi">
+            <button class="btn-filtr aktivni" data-obdobi="den" onclick="nactiPrehled('den', this)">Dnes</button>
+            <button class="btn-filtr" data-obdobi="tyden" onclick="nactiPrehled('tyden', this)">Tento týden</button>
+            <button class="btn-filtr" data-obdobi="mesic" onclick="nactiPrehled('mesic', this)">Tento měsíc</button>
+        </div>
+
+        <div class="statistiky-grid">
+            <div class="stat-karta">
+                <span class="stat-popis">Vydané objednávky</span>
+                <strong id="stat-pocet" class="stat-hodnota">0</strong>
+            </div>
+            <div class="stat-karta">
+                <span class="stat-popis">Celková tržba</span>
+                <strong id="stat-trzba" class="stat-hodnota" style="color: #4cd137;">0 Kč</strong>
+            </div>
+            <div class="stat-karta">
+                <span class="stat-popis">Průměrná objednávka</span>
+                <strong id="stat-prumer" class="stat-hodnota">0 Kč</strong>
+            </div>
+            <div class="stat-karta">
+                <span class="stat-popis">Zrušené objednávky</span>
+                <strong id="stat-zrusene" class="stat-hodnota" style="color: #ff6b6b;">0</strong>
+            </div>
+        </div>
+
+        <h3 style="margin-top: 25px; margin-bottom: 12px; color: #ddd;">Historie objednávek ve zvoleném období</h3>
+        <div id="seznam-historie">Načítám historii...</div>
+    </div>
 
     <script>
         const SUPABASE_URL = 'https://vfxncvaxuzcujgmcnfpi.supabase.co';
@@ -24,6 +61,126 @@
         let prvniNacteni = true;
         let pocitadloKontrol = 0;
         let odskrtnute = JSON.parse(localStorage.getItem('odskrtnutePolozky') || '{}');
+        let aktualniObdobi = 'den';
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            return String(text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function prepniZalozku(zalozka) {
+            const jeAktivni = zalozka === 'aktivni';
+            document.getElementById('sekce-aktivni').style.display = jeAktivni ? 'block' : 'none';
+            document.getElementById('sekce-prehled').style.display = jeAktivni ? 'none' : 'block';
+
+            document.getElementById('tab-aktivni').classList.toggle('aktivni', jeAktivni);
+            document.getElementById('tab-prehled').classList.toggle('aktivni', !jeAktivni);
+
+            if (!jeAktivni) {
+                const aktivniBtn = document.querySelector('.btn-filtr.aktivni');
+                nactiPrehled(aktualniObdobi, aktivniBtn);
+            }
+        }
+
+        function ziskejPocatecniDatumISO(obdobi) {
+            const ted = new Date();
+            if (obdobi === 'den') {
+                ted.setHours(0, 0, 0, 0);
+            } else if (obdobi === 'tyden') {
+                const denVTydnu = ted.getDay(); // 0 = neděle, 1 = pondělí
+                const rozdilDoPondeli = denVTydnu === 0 ? 6 : denVTydnu - 1;
+                ted.setDate(ted.getDate() - rozdilDoPondeli);
+                ted.setHours(0, 0, 0, 0);
+            } else if (obdobi === 'mesic') {
+                ted.setDate(1);
+                ted.setHours(0, 0, 0, 0);
+            }
+            return ted.toISOString();
+        }
+
+        async function nactiPrehled(obdobi, btnElement) {
+            aktualniObdobi = obdobi;
+            if (btnElement) {
+                document.querySelectorAll('.btn-filtr').forEach(b => b.classList.remove('aktivni'));
+                btnElement.classList.add('aktivni');
+            }
+
+            const kontejner = document.getElementById('seznam-historie');
+            kontejner.innerHTML = '<p style="color: #aaa; text-align: center;">Načítám data...</p>';
+
+            try {
+                const odDatum = ziskejPocatecniDatumISO(obdobi);
+                const url = `${SUPABASE_URL}/rest/v1/objednavky?created_at=gte.${encodeURIComponent(odDatum)}&order=id.desc`;
+                const res = await fetch(url, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': 'Bearer ' + SUPABASE_KEY
+                    }
+                });
+                if (!res.ok) throw new Error('Chyba serveru');
+                const data = await res.json();
+
+                const vydane = data.filter(o => o.stav === 2);
+                const zrusene = data.filter(o => o.stav === 3);
+
+                const celkovaTrzba = vydane.reduce((soucet, o) => soucet + (Number(o.cena) || 0), 0);
+                const prumer = vydane.length > 0 ? Math.round(celkovaTrzba / vydane.length) : 0;
+
+                document.getElementById('stat-pocet').innerText = vydane.length;
+                document.getElementById('stat-trzba').innerText = celkovaTrzba.toLocaleString('cs-CZ') + ' Kč';
+                document.getElementById('stat-prumer').innerText = prumer.toLocaleString('cs-CZ') + ' Kč';
+                document.getElementById('stat-zrusene').innerText = zrusene.length;
+
+                if (data.length === 0) {
+                    kontejner.innerHTML = '<p style="color: #aaa; text-align: center; margin-top: 20px;">Ve zvoleném období nejsou žádné objednávky.</p>';
+                    return;
+                }
+
+                let html = '';
+                data.forEach(obj => {
+                    const datumObj = obj.created_at ? new Date(obj.created_at) : null;
+                    const datumStr = datumObj ? datumObj.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' }) : '';
+                    const casStr = datumObj ? datumObj.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : '';
+
+                    let stavBadge = '';
+                    let tridaKarty = 'historie-polozka';
+                    if (obj.stav === 2) {
+                        stavBadge = '<span class="stav-badge vydano">✔ Vydáno</span>';
+                        tridaKarty += ' vydano';
+                    } else if (obj.stav === 3) {
+                        stavBadge = '<span class="stav-badge zruseno">✕ Zrušeno</span>';
+                        tridaKarty += ' zruseno';
+                    } else {
+                        stavBadge = '<span class="stav-badge probiha">⏳ Probíhá</span>';
+                    }
+
+                    html += `
+                        <div class="${tridaKarty}">
+                            <div class="historie-hlavicka">
+                                <div>
+                                    <strong>#${obj.id} – ${escapeHtml(obj.zakaznik)}</strong>
+                                    <span style="color: #aaa; font-size: 13px; margin-left: 6px;">${datumStr} ${casStr}</span>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    ${stavBadge}
+                                    <strong style="color: ${obj.stav === 3 ? '#888' : '#4cd137'}; font-size: 17px;">${obj.cena} Kč</strong>
+                                </div>
+                            </div>
+                            <div class="historie-polozky-text">${escapeHtml(obj.polozky)}</div>
+                            ${obj.poznamka ? `<div style="font-size: 13px; color: #ffc107; margin-top: 4px;">📝 ${escapeHtml(obj.poznamka)}</div>` : ''}
+                        </div>
+                    `;
+                });
+                kontejner.innerHTML = html;
+            } catch (err) {
+                console.error('Chyba načítání přehledu:', err);
+                kontejner.innerHTML = '<p style="color: #ff6b6b; text-align: center;">Nepodařilo se načíst přehled objednávek.</p>';
+            }
+        }
 
         function prepniOdskrtnuti(objId, indexPolozky) {
             const klic = objId + '_' + indexPolozky;
@@ -112,7 +269,14 @@
                 data.forEach(obj => {
                     const jeNova = obj.stav === 0;
                     const cas = obj.created_at ? new Date(obj.created_at).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : '';
-                    const emailHtml = obj.email ? `<div class="email-info">✉️ ${obj.email}</div>` : '';
+                    const emailHtml = obj.email ? `<div class="email-info">✉️ ${escapeHtml(obj.email)}</div>` : '';
+                    const telHtml = obj.telefon ? `<div class="email-info">📞 ${escapeHtml(obj.telefon)}</div>` : '';
+                    const casVyzvednutiHtml = obj.cas_vyzvednuti
+                        ? `<div style="background: #ff9f43; color: #000; padding: 4px 10px; border-radius: 6px; font-weight: bold; display: inline-block; margin-top: 6px;">🕒 Na čas: ${escapeHtml(obj.cas_vyzvednuti)}</div>`
+                        : '';
+                    const poznamkaHtml = obj.poznamka
+                        ? `<div style="background: #fff3cd; color: #856404; border-left: 4px solid #ffc107; padding: 8px 10px; margin: 10px 0; border-radius: 4px;">📝 <strong>Poznámka:</strong> ${escapeHtml(obj.poznamka)}</div>`
+                        : '';
                     
                     const seznamPolozek = rozdelPolozky(obj.polozky);
                     let polozkyHtml = '<ul class="seznam-polozek">';
@@ -120,7 +284,9 @@
                     seznamPolozek.forEach((polozkaText, idx) => {
                         const jeHotovo = !!odskrtnute[obj.id + '_' + idx];
                         const shoda = polozkaText.match(/^(\d+x)\s+(.*)$/);
-                        const pocetHtml = shoda ? `<span class="pocet-badge">${shoda[1]}</span><span>${shoda[2]}</span>` : `<span>${polozkaText}</span>`;
+                        const pocetHtml = shoda
+                            ? `<span class="pocet-badge">${escapeHtml(shoda[1])}</span><span>${escapeHtml(shoda[2])}</span>`
+                            : `<span>${escapeHtml(polozkaText)}</span>`;
 
                         polozkyHtml += `
                             <li class="polozka-radek ${jeHotovo ? 'hotovo' : ''}" onclick="prepniOdskrtnuti(${obj.id}, ${idx})">
@@ -135,12 +301,15 @@
                         <div class="objednavka ${jeNova ? '' : 'prijata'}">
                             <div class="hlavicka-obj">
                                 <div>
-                                    <strong style="font-size: 22px;">#${obj.id} – ${obj.zakaznik}</strong>
-                                    ${cas ? `<span style="color: #aaa; font-size: 14px; margin-left: 8px;">(${cas})</span>` : ''}
+                                    <strong style="font-size: 22px;">#${obj.id} – ${escapeHtml(obj.zakaznik)}</strong>
+                                    ${cas ? `<span style="color: #aaa; font-size: 14px; margin-left: 8px;">(přijato ${cas})</span>` : ''}
+                                    <div>${casVyzvednutiHtml}</div>
                                     ${emailHtml}
+                                    ${telHtml}
                                 </div>
                                 <strong style="font-size: 22px; color: #4cd137;">${obj.cena} Kč</strong>
                             </div>
+                            ${poznamkaHtml}
                             ${polozkyHtml}
                             <div class="tlacitka-radek">
                                 ${jeNova 
