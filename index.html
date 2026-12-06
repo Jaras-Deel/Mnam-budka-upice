@@ -38,8 +38,17 @@
                 <span class="balne-info">(včetně balného: <span id="celkove-balne">0</span> Kč)</span>
             </div>
             <div class="ovladani-odeslani">
-                <input type="text" id="jmeno-zakaznika" placeholder="jméno" required>
-                <input type="email" id="email-zakaznika" placeholder="e-mail" required>
+                <input type="text" id="jmeno-zakaznika" placeholder="Jméno *" required>
+                <input type="email" id="email-zakaznika" placeholder="E-mail *" required>
+                <input type="tel" id="telefon-zakaznika" placeholder="Telefon (pro SMS potvrzení)">
+                
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label for="cas-vyzvednuti" style="font-size: 13px; white-space: nowrap;">🕒 Vyzvednutí (min. +30 min):</label>
+                    <input type="time" id="cas-vyzvednuti" required>
+                </div>
+
+                <input type="text" id="poznamka-zakaznika" placeholder="Poznámka (např. bez cibule, pálivé...)">
+                
                 <button id="btn-odeslat" class="btn-odeslat" onclick="odeslatObjednavku()">Objednat (platba u okénka / QR)</button>
             </div>
         </div>
@@ -52,6 +61,8 @@
 
         <div class="rekapitulace-box">
             <h3>Rekapitulace vaší objednávky:</h3>
+            <p id="rekapitulace-cas" style="font-weight: bold; margin-bottom: 5px;"></p>
+            <p id="rekapitulace-poznamka" style="font-style: italic; color: #555; margin-bottom: 10px;"></p>
             <ul id="rekapitulace-seznam" class="rekapitulace-seznam"></ul>
             <div class="rekapitulace-cena">Celkem: <span id="rekapitulace-celkem">0</span> Kč</div>
         </div>
@@ -163,6 +174,32 @@
         var upravovaneObjednavkaId = null;
         var sledovaciInterval = null;
 
+        function ziskejMinimalniCas() {
+            var ted = new Date(Date.now() + 30 * 60000);
+            var hodiny = String(ted.getHours()).padStart(2, '0');
+            var minuty = String(ted.getMinutes()).padStart(2, '0');
+            return hodiny + ':' + minuty;
+        }
+
+        function nastavVychoziCas() {
+            var minCas = ziskejMinimalniCas();
+            var inputCas = document.getElementById('cas-vyzvednuti');
+            inputCas.min = minCas;
+            if (!inputCas.value) {
+                inputCas.value = minCas;
+            }
+        }
+
+        function jeCasPlatny(vybranyCas) {
+            if (!vybranyCas) return false;
+            var casti = vybranyCas.split(':');
+            var vybranyDatum = new Date();
+            vybranyDatum.setHours(parseInt(casti[0], 10), parseInt(casti[1], 10), 0, 0);
+
+            var minDatum = new Date(Date.now() + 29 * 60000);
+            return vybranyDatum >= minDatum;
+        }
+
         function prepniKategorii(kategorie) {
             var bylaZavrena = (vybranaKategorie !== kategorie);
             vybranaKategorie = (vybranaKategorie === kategorie) ? null : kategorie;
@@ -259,8 +296,11 @@
             return 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(spdRetezec);
         }
 
-        async function odeslatEmailZakaznikovi(email, objednavkaId, textPolozek, celkovaCena) {
-            if (!EMAILJS_PUBLIC_KEY || !EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID) return;
+        async function odeslatEmailZakaznikovi(obj) {
+            if (!EMAILJS_PUBLIC_KEY || !EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !obj.email) return;
+            var klicOdeslano = 'emailOdeslan_' + obj.id;
+            if (localStorage.getItem(klicOdeslano)) return;
+
             try {
                 await fetch('https://api.emailjs.com/api/v1.0/email/send', {
                     method: 'POST',
@@ -270,22 +310,25 @@
                         template_id: EMAILJS_TEMPLATE_ID,
                         user_id: EMAILJS_PUBLIC_KEY,
                         template_params: {
-                            to_email: email,
-                            order_id: objednavkaId,
-                            items: textPolozek,
-                            total_price: celkovaCena + ' Kč',
-                            qr_url: sestavQrUrl(celkovaCena, objednavkaId)
+                            to_email: obj.email,
+                            order_id: obj.id,
+                            items: obj.polozky,
+                            pickup_time: obj.cas_vyzvednuti || '',
+                            note: obj.poznamka || '',
+                            total_price: obj.cena + ' Kč',
+                            qr_url: sestavQrUrl(obj.cena, obj.id)
                         }
                     })
                 });
+                localStorage.setItem(klicOdeslano, 'true');
             } catch (e) {
                 console.warn('Odeslání e-mailu se nezdařilo:', e);
             }
         }
 
-        function zobrazRekapitulaci(textPolozek, celkovaCena) {
+        function zobrazRekapitulaci(obj) {
             var seznamEl = document.getElementById('rekapitulace-seznam');
-            var polozky = textPolozek.split(/,\s*(?![^()]*\))/);
+            var polozky = obj.polozky.split(/,\s*(?![^()]*\))/);
             var html = '';
             for (var i = 0; i < polozky.length; i++) {
                 if (polozky[i].trim()) {
@@ -293,10 +336,14 @@
                 }
             }
             seznamEl.innerHTML = html;
-            document.getElementById('rekapitulace-celkem').innerText = celkovaCena;
+            document.getElementById('rekapitulace-celkem').innerText = obj.cena;
+            document.getElementById('rekapitulace-cas').innerText = obj.cas_vyzvednuti ? '🕒 Čas vyzvednutí: ' + obj.cas_vyzvednuti : '';
+            document.getElementById('rekapitulace-poznamka').innerText = obj.poznamka ? '📝 Poznámka: ' + obj.poznamka : '';
         }
 
         function novaObjednavka() {
+            var id = localStorage.getItem('aktivniObjednavkaId');
+            if (id) localStorage.removeItem('emailOdeslan_' + id);
             localStorage.removeItem('aktivniObjednavkaId');
             location.reload();
         }
@@ -339,6 +386,10 @@
                 upravovaneObjednavkaId = obj.id;
                 document.getElementById('jmeno-zakaznika').value = obj.zakaznik || '';
                 document.getElementById('email-zakaznika').value = obj.email || '';
+                document.getElementById('telefon-zakaznika').value = obj.telefon || '';
+                document.getElementById('poznamka-zakaznika').value = obj.poznamka || '';
+                document.getElementById('cas-vyzvednuti').value = obj.cas_vyzvednuti || ziskejMinimalniCas();
+                document.getElementById('cas-vyzvednuti').min = ziskejMinimalniCas();
 
                 document.getElementById('stav-sekce').style.display = 'none';
                 document.getElementById('menu-sekce').style.display = 'block';
@@ -425,7 +476,7 @@
                     
                     if (vysledek && vysledek[0]) {
                         var obj = vysledek[0];
-                        zobrazRekapitulaci(obj.polozky, obj.cena);
+                        zobrazRekapitulaci(obj);
 
                         if (obj.stav === 1 && !uzPotvrzeno) {
                             uzPotvrzeno = true;
@@ -433,6 +484,9 @@
                             document.getElementById('stav-nadpis').innerText = 'ZÁVAZNĚ OBJEDNÁNO!';
                             document.getElementById('stav-popis').innerText = 'Obsluha objednávku přijala a připravuje ji. Zaplatíte QR kódem níže nebo u okénka:';
                             document.getElementById('ovladani-cekani').style.display = 'none';
+                            document.getElementById('btn-nova-objednavka').style.display = 'inline-block';
+
+                            odeslatEmailZakaznikovi(obj);
 
                             if (BANKOVNI_UCET_IBAN && BANKOVNI_UCET_IBAN !== 'CZ0000000000000000000000') {
                                 document.getElementById('qr-obrazek').src = sestavQrUrl(obj.cena, obj.id);
@@ -445,6 +499,7 @@
                         } else if (obj.stav === 2) {
                             clearInterval(sledovaciInterval);
                             localStorage.removeItem('aktivniObjednavkaId');
+                            localStorage.removeItem('emailOdeslan_' + obj.id);
                             stavSekce.className = 'card stav-box potvrzeno';
                             document.getElementById('stav-nadpis').innerText = 'OBJEDNÁVKA VYDÁNA!';
                             document.getElementById('stav-popis').innerText = 'Děkujeme za váš nákup v Kebab Grill Úpice a přejeme dobrou chuť!';
@@ -455,6 +510,7 @@
                         } else if (obj.stav === 3) {
                             clearInterval(sledovaciInterval);
                             localStorage.removeItem('aktivniObjednavkaId');
+                            localStorage.removeItem('emailOdeslan_' + obj.id);
                             stavSekce.className = 'card stav-box zruseno';
                             document.getElementById('stav-nadpis').innerText = 'OBJEDNÁVKA ZRUŠENA';
                             document.getElementById('stav-popis').innerText = 'Omlouváme se, objednávka byla zrušena. Informujte se prosím u okénka.';
@@ -476,11 +532,18 @@
             var btn = document.getElementById('btn-odeslat');
             var jmeno = document.getElementById('jmeno-zakaznika').value.trim();
             var email = document.getElementById('email-zakaznika').value.trim();
+            var telefon = document.getElementById('telefon-zakaznika').value.trim();
+            var casVyzvednuti = document.getElementById('cas-vyzvednuti').value;
+            var poznamka = document.getElementById('poznamka-zakaznika').value.trim();
             var vybranePolozky = menu.filter(function(item) { return item.pocet > 0; });
 
             if (vybranePolozky.length === 0) return alert('Vyberte alespoň jednu položku.');
             if (!jmeno) return alert('Zadejte prosím své jméno nebo přezdívku.');
             if (!email || email.indexOf('@') === -1) return alert('Zadejte prosím platný e-mail pro zaslání potvrzení.');
+            if (!jeCasPlatny(casVyzvednuti)) {
+                nastavVychoziCas();
+                return alert('Čas vyzvednutí musí být nejdříve za 30 minut (nejdříve v ' + ziskejMinimalniCas() + ').');
+            }
 
             btn.disabled = true;
             btn.innerText = upravovaneObjednavkaId ? 'Ukládám změny...' : 'Odesílám objednávku...';
@@ -526,6 +589,9 @@
                         body: JSON.stringify({
                             zakaznik: jmeno,
                             email: email,
+                            telefon: telefon,
+                            cas_vyzvednuti: casVyzvednuti,
+                            poznamka: poznamka,
                             polozky: textPolozek,
                             cena: celkovaCena
                         })
@@ -535,7 +601,6 @@
                     var ulozeneId = upravovaneObjednavkaId;
                     upravovaneObjednavkaId = null;
                     document.getElementById('banner-upravy').style.display = 'none';
-                    odeslatEmailZakaznikovi(email, ulozeneId, textPolozek, celkovaCena);
                     spustitSledovaniObjednavky(ulozeneId);
                 } else {
                     var odpoved = await fetch(SUPABASE_URL + '/rest/v1/objednavky', {
@@ -549,6 +614,9 @@
                         body: JSON.stringify({
                             zakaznik: jmeno,
                             email: email,
+                            telefon: telefon,
+                            cas_vyzvednuti: casVyzvednuti,
+                            poznamka: poznamka,
                             polozky: textPolozek,
                             cena: celkovaCena,
                             stav: 0
@@ -560,7 +628,6 @@
                     var novaObjednavka = data[0];
 
                     localStorage.setItem('aktivniObjednavkaId', novaObjednavka.id);
-                    odeslatEmailZakaznikovi(email, novaObjednavka.id, textPolozek, celkovaCena);
                     spustitSledovaniObjednavky(novaObjednavka.id);
                 }
             } catch (error) {
@@ -571,6 +638,7 @@
         }
 
         window.addEventListener('DOMContentLoaded', function() {
+            nastavVychoziCas();
             var rozpracovanaId = localStorage.getItem('aktivniObjednavkaId');
             if (rozpracovanaId) {
                 spustitSledovaniObjednavky(rozpracovanaId);
